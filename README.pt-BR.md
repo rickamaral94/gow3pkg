@@ -39,6 +39,7 @@ e Linux (AppImage experimental).
   - [Sumário](#sumário)
   - [Capturas de tela](#capturas-de-tela)
   - [Android (ARM64, este branch)](#android-arm64-este-branch)
+  - [Importar PKG de PS4 (fork gow3pkg)](#importar-pkg-de-ps4-fork-gow3pkg)
   - [Baixar e jogar](#baixar-e-jogar)
   - [Linux (AppImage, experimental)](#linux-appimage-experimental)
   - [O que funciona](#o-que-funciona)
@@ -94,6 +95,88 @@ pelo núcleo do shadPS4 até o Vulkan. A entrega é um **Port package do nixport
 A [versão em chinês deste arquivo](README.zh.md) tem os detalhes completos: o que
 muda em relação ao upstream, como o layout na tela foi montado e como importar saves
 de um zip.
+
+## Importar PKG de PS4 (fork gow3pkg)
+
+Este fork ([rickamaral94/gow3pkg](https://github.com/rickamaral94/gow3pkg), a partir do
+commit `56e804d1ef3e108257b94c51b6f7fb204930a244` da branch `arm` de
+[zFitness/gow3_android](https://github.com/zFitness/gow3_android)) acrescenta ao launcher o
+botão **Importar PKG de PS4…**: em vez de escolher uma pasta já extraída, você escolhe o
+arquivo `.pkg` e o launcher extrai, confere, prepara e passa a usar o jogo. O fluxo antigo
+(**Jogo → Pasta do jogo**) continua igual.
+
+Alvo testado em projeto: AYN Odin 2 Portal Pro (Android 13, Snapdragon 8 Gen 2, Adreno 740),
+sem root, com o host nixport. Veja em [docs/pkg-import.md](docs/pkg-import.md) o que já foi
+verificado e o que ainda falta conferir no aparelho.
+
+### 1. Instalar o port
+
+1. Instale o host **nixport** (APK das [releases do nixport](https://github.com/zFitness/nixport/releases)).
+2. Baixe `spartanport-port.zip` (o artefato de build deste fork) e confira o SHA-256
+   publicado junto com ele: `sha256sum spartanport-port.zip`.
+3. Copie o zip para `Download/` no aparelho e, no nixport, use **Biblioteca → Importar
+   pacote de Port**. O zip é só o pacote do port: ele não contém nenhum arquivo do jogo.
+4. No card do SpartanPort, abra **SpartanPort launcher**. Para ver o launcher em português:
+   **Advanced → Launcher language → Português (Brasil)** e **Salvar**.
+
+### 2. Importar o PKG do jogo
+
+1. Copie o seu `.pkg` (do seu próprio PS4) para a pasta `Download/` do aparelho.
+2. No launcher, toque em **Importar PKG de PS4…** (barra inferior, em qualquer página, ou
+   **Jogo → Importar o jogo de um PKG de PS4**).
+3. Escolha o arquivo no seletor do nixport (ele abre em `Download/` e mostra só `.pkg`).
+4. Confira o resumo (título, Title ID, tipo, versão, tamanho, destino) e confirme.
+5. Acompanhe a barra de progresso. **CANCELAR** interrompe a qualquer momento sem mudar nada.
+6. Ao terminar, toque em **JOGAR**.
+
+O jogo fica em `home/gport/games/<TITLE_ID>/base` dentro da pasta do port no nixport
+(armazenamento interno do app). A pasta é gravada em `settings.json` e em
+`spartanport.ini` (`game_dir=`): ao fechar e reabrir o port — e também no **Jogar agora** do
+card — o jogo já está selecionado, sem escolher nem extrair o PKG de novo. Depois da
+importação o `.pkg` em `Download/` pode ser apagado.
+
+**Atualização:** importe primeiro o jogo-base e depois o PKG da atualização. Ele só é aceito
+para o mesmo Title ID do jogo instalado, vai para `games/<TITLE_ID>/update` e é sobreposto ao
+jogo pelo mesmo mecanismo da pasta de atualização (`update_dir`, `scripts/game_update.py`).
+
+**Espaço:** a importação precisa do tamanho total dos arquivos do jogo + 256 MB livres no
+armazenamento interno; o PKG original continua ocupando espaço até você apagá-lo.
+
+### O que é recusado (e nada é alterado)
+
+| Caso | Mensagem/etapa |
+|---|---|
+| PKG de PS3 | "É um PKG de PS3" (leitura) |
+| Outro jogo / Title ID que o port não roda | "É … (CUSA…), não uma versão de God of War III Remastered…" (leitura) |
+| PFS criptografado (o caso de PKG de varejo e da maioria dos fake PKG) | "O conteúdo está criptografado…" (leitura) — o port não inclui chaves |
+| Arquivo truncado/corrompido ou que não é PKG | "Não é um PKG de PS4 legível…" (leitura) |
+| DLC | recusado (leitura) |
+| Atualização sem jogo-base, ou de outra região | recusado (leitura) |
+| Falta `eboot.bin`, `sce_sys/param.sfo`, `sce_module/libc.prx` ou `libSceFios2.prx` | verificação |
+| `eboot.bin` que o runtime não consegue preparar (SELF criptografado) | preparação (`prepare.py`/`link_libc.py`/`link_modules.py`) |
+| Espaço insuficiente | espaço |
+
+Em qualquer erro, cancelamento ou interrupção, a pasta ativa anterior, os saves (`user/`) e
+as configurações ficam como estavam; restos de uma tentativa interrompida são limpos (ou a
+pasta anterior é devolvida) na tentativa seguinte.
+
+Se o seu PKG for recusado como criptografado, extraia-o no PC com as suas próprias
+ferramentas e use o fluxo por pasta: copie a pasta extraída para o aparelho e escolha-a em
+**Jogo → Pasta do jogo**.
+
+### 3. Consultar o log em caso de erro
+
+A mensagem de erro diz em que etapa a importação parou (leitura, espaço, extração,
+verificação, preparação, ativação) e onde está o log. Os logs ficam na pasta do port no
+nixport (`files/imports/<id>/home/gport/`) e aparecem na lista de logs do card:
+
+- `logs/pkg_import.log` — cada importação: metadados do PKG, espaço, arquivos extraídos,
+  verificação e a saída de `prepare.py`/`link_libc.py`/`link_modules.py`;
+- `logs/launch.log` — o início do launcher e do jogo;
+- `user/last_run.log` — a última execução do jogo (até onde chegou).
+
+No PC, `python3 scripts/pkg_import.py inspect ARQUIVO.pkg` mostra o que o PKG contém e se
+seria aceito, sem gravar nada.
 
 ## Baixar e jogar
 
