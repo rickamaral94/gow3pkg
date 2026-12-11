@@ -40,7 +40,8 @@ import threading
 import time
 import uuid
 
-import ps4_pkg
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # ps4_pkg, prepare, ... (also with python -I)
+import ps4_pkg  # noqa: E402
 
 STAGES = ('read', 'space', 'extract', 'verify', 'prepare', 'activate')
 SPACE_MARGIN = 256 * 1024 * 1024
@@ -479,5 +480,4 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
     sys.exit(main())
