@@ -3026,3 +3026,84 @@ def table(language):
             raise ValueError(f'launcher translation {language}: {len(texts)} texts for {len(KEYS)} keys')
         _tables[language] = {**(dict(zip(KEYS, texts)) if texts else {}), **EXTRA.get(language, {})}
     return _tables[language]
+
+
+# gow3pkg: PS4 package import (Import PS4 PKG).
+_PKG_IMPORT = {
+    "A .pkg of the game, or of its update once the game is installed. It is extracted into the port's own storage and becomes the game folder; saves and settings are kept.": (
+        'Um .pkg do jogo, ou da atualização depois que o jogo estiver instalado. Ele é extraído para o armazenamento do próprio port e vira a pasta do jogo; saves e configurações são mantidos.',
+        'Un .pkg del juego, o de su actualización cuando el juego ya esté instalado. Se extrae en el almacenamiento propio del port y pasa a ser la carpeta del juego; las partidas y los ajustes se conservan.',
+        '游戏的 .pkg，或在游戏安装后它的更新包。它会解压到移植自己的存储里并成为游戏目录；存档和设置保持不变。'),
+    'CANCEL': ('CANCELAR', 'CANCELAR', '取消'),
+    'Choose the PS4 package': ('Escolha o PKG de PS4', 'Elige el PKG de PS4', '选择 PS4 PKG'),
+    'Close the game before importing a package.': (
+        'Feche o jogo antes de importar um pacote.', 'Cierra el juego antes de importar un paquete.', '导入游戏包前请先关闭游戏。'),
+    'Import PS4 PKG…': ('Importar PKG de PS4…', 'Importar PKG de PS4…', '导入 PS4 PKG…'),
+    'Import cancelled. Your game folder, saves and settings were not changed.': (
+        'Importação cancelada. A pasta do jogo, os saves e as configurações não foram alterados.',
+        'Importación cancelada. La carpeta del juego, las partidas y los ajustes no se cambiaron.',
+        '导入已取消。游戏目录、存档和设置均未改变。'),
+    'Import the game from a PS4 package': (
+        'Importar o jogo de um PKG de PS4', 'Importar el juego desde un PKG de PS4', '从 PS4 PKG 导入游戏'),
+    'Import this package?\n\n{} ({})\nType: {}\nVersion: {}\nSize: {}\nDestination: {}': (
+        'Importar este pacote?\n\n{} ({})\nTipo: {}\nVersão: {}\nTamanho: {}\nDestino: {}',
+        '¿Importar este paquete?\n\n{} ({})\nTipo: {}\nVersión: {}\nTamaño: {}\nDestino: {}',
+        '导入这个游戏包？\n\n{}（{}）\n类型：{}\n版本：{}\n大小：{}\n目标：{}'),
+    'Imported {} {} ({}) into\n{}\n\nPress PLAY to start the game.': (
+        '{} {} ({}) importado em\n{}\n\nToque em JOGAR para iniciar o jogo.',
+        '{} {} ({}) importado en\n{}\n\nPulsa JUGAR para iniciar el juego.',
+        '已导入 {} {}（{}）到\n{}\n\n点「开始游戏」启动。'),
+    'Importing: {} {}%': ('Importando: {} {}%', 'Importando: {} {}%', '正在导入：{} {}%'),
+    'It is a PS3 package. SpartanPort runs the PS4 game (God of War III Remastered).': (
+        'É um PKG de PS3. O SpartanPort roda o jogo de PS4 (God of War III Remastered).',
+        'Es un PKG de PS3. SpartanPort ejecuta el juego de PS4 (God of War III Remastered).',
+        '这是 PS3 的游戏包。SpartanPort 运行的是 PS4 版游戏（God of War III Remastered）。'),
+    'It is additional content (DLC): only the game and its update are installed.': (
+        'É conteúdo adicional (DLC): só o jogo e a atualização são instalados.',
+        'Es contenido adicional (DLC): solo se instalan el juego y su actualización.',
+        '这是追加内容（DLC）：只安装游戏本体和更新。'),
+    'It is an update (version {}). Import the base game first, then this update.': (
+        'É uma atualização (versão {}). Importe primeiro o jogo-base e depois esta atualização.',
+        'Es una actualización (versión {}). Importa primero el juego base y después esta actualización.',
+        '这是更新包（版本 {}）。请先导入游戏本体，再导入这个更新。'),
+    'It is an update for {}, but the game folder holds {}.': (
+        'É uma atualização de {}, mas a pasta do jogo contém {}.',
+        'Es una actualización de {}, pero la carpeta del juego contiene {}.',
+        '这是 {} 的更新，但游戏目录里是 {}。'),
+    'It is not a readable PS4 package: {}': (
+        'Não é um PKG de PS4 legível: {}', 'No es un PKG de PS4 legible: {}', '不是可读取的 PS4 游戏包：{}'),
+    'It is {} ({}), not a God of War III Remastered version this port runs.': (
+        'É {} ({}), não uma versão de God of War III Remastered que este port roda.',
+        'Es {} ({}), no una versión de God of War III Remastered que este port ejecute.',
+        '这是 {}（{}），不是本移植能运行的 God of War III Remastered 版本。'),
+    'Its contents are encrypted. The port reads only packages whose file system is not encrypted, and it ships no keys: extract the package with your own tools and choose the extracted folder in Game > Game folder.': (
+        'O conteúdo está criptografado. O port só lê pacotes cujo sistema de arquivos não é criptografado e não inclui chaves: extraia o pacote com as suas próprias ferramentas e escolha a pasta extraída em Jogo > Pasta do jogo.',
+        'El contenido está cifrado. El port solo lee paquetes cuyo sistema de archivos no está cifrado y no incluye claves: extrae el paquete con tus propias herramientas y elige la carpeta extraída en Juego > Carpeta del juego.',
+        '内容已加密。本移植只读取文件系统未加密的游戏包，且不附带任何密钥：请用你自己的工具解包，然后在「游戏 > 游戏目录」里选择解出的目录。'),
+    'PS4 package': ('Pacote de PS4', 'Paquete de PS4', 'PS4 游戏包'),
+    'The file cannot be read in this session: {}': (
+        'O arquivo não pode ser lido nesta sessão: {}', 'El archivo no se puede leer en esta sesión: {}', '本会话无法读取该文件：{}'),
+    'The import stopped while {}:\n\n{}\n\nYour game folder, saves and settings were not changed. Details: {}': (
+        'A importação parou na etapa {}:\n\n{}\n\nA pasta do jogo, os saves e as configurações não foram alterados. Detalhes: {}',
+        'La importación se detuvo en la etapa {}:\n\n{}\n\nLa carpeta del juego, las partidas y los ajustes no se cambiaron. Detalles: {}',
+        '导入在「{}」时停止：\n\n{}\n\n游戏目录、存档和设置均未改变。详情：{}'),
+    'This package cannot be imported:\n\n{}\n\nYour game folder, saves and settings were not changed.': (
+        'Este pacote não pode ser importado:\n\n{}\n\nA pasta do jogo, os saves e as configurações não foram alterados.',
+        'Este paquete no se puede importar:\n\n{}\n\nLa carpeta del juego, las partidas y los ajustes no se cambiaron.',
+        '无法导入这个游戏包：\n\n{}\n\n游戏目录、存档和设置均未改变。'),
+    'activating': ('ativação', 'activación', '启用'),
+    'base game': ('jogo-base', 'juego base', '游戏本体'),
+    'checking free space': ('verificação de espaço livre', 'comprobación de espacio libre', '检查剩余空间'),
+    'checking the game files': ('verificação dos arquivos do jogo', 'comprobación de los archivos del juego', '检查游戏文件'),
+    'extracting': ('extração', 'extracción', '解压'),
+    'preparing the executable': ('preparação do executável', 'preparación del ejecutable', '准备可执行文件'),
+    'reading the package': ('leitura do pacote', 'lectura del paquete', '读取游戏包'),
+    'update': ('atualização', 'actualización', '更新'),
+}
+for _english, (_pt, _es, _zh) in _PKG_IMPORT.items():
+    EXTRA.setdefault('pt', {})[_english] = _pt
+    EXTRA.setdefault('es', {})[_english] = _es
+    EXTRA.setdefault('zh', {})[_english] = _zh
+
+_PKG_IMPORT_ID = {"A .pkg of the game, or of its update once the game is installed. It is extracted into the port's own storage and becomes the game folder; saves and settings are kept.": 'File .pkg game, atau pembaruannya setelah game terpasang. File diekstrak ke penyimpanan port sendiri dan menjadi folder game; simpanan dan pengaturan tetap ada.', 'CANCEL': 'BATAL', 'Choose the PS4 package': 'Pilih paket PS4', 'Close the game before importing a package.': 'Tutup game sebelum mengimpor paket.', 'Import PS4 PKG…': 'Impor PKG PS4…', 'Import cancelled. Your game folder, saves and settings were not changed.': 'Impor dibatalkan. Folder game, simpanan, dan pengaturan tidak berubah.', 'Import the game from a PS4 package': 'Impor game dari paket PS4', 'Import this package?\n\n{} ({})\nType: {}\nVersion: {}\nSize: {}\nDestination: {}': 'Impor paket ini?\n\n{} ({})\nJenis: {}\nVersi: {}\nUkuran: {}\nTujuan: {}', 'Imported {} {} ({}) into\n{}\n\nPress PLAY to start the game.': '{} {} ({}) diimpor ke\n{}\n\nTekan MAIN untuk memulai game.', 'Importing: {} {}%': 'Mengimpor: {} {}%', 'It is a PS3 package. SpartanPort runs the PS4 game (God of War III Remastered).': 'Ini paket PS3. SpartanPort menjalankan game PS4 (God of War III Remastered).', 'It is additional content (DLC): only the game and its update are installed.': 'Ini konten tambahan (DLC): hanya game dan pembaruannya yang dipasang.', 'It is an update (version {}). Import the base game first, then this update.': 'Ini pembaruan (versi {}). Impor game dasar dulu, lalu pembaruan ini.', 'It is an update for {}, but the game folder holds {}.': 'Ini pembaruan untuk {}, tetapi folder game berisi {}.', 'It is not a readable PS4 package: {}': 'Bukan paket PS4 yang dapat dibaca: {}', 'It is {} ({}), not a God of War III Remastered version this port runs.': 'Ini {} ({}), bukan versi God of War III Remastered yang dijalankan port ini.', 'Its contents are encrypted. The port reads only packages whose file system is not encrypted, and it ships no keys: extract the package with your own tools and choose the extracted folder in Game > Game folder.': 'Isinya terenkripsi. Port hanya membaca paket yang sistem berkasnya tidak terenkripsi dan tidak menyertakan kunci: ekstrak paket dengan alat Anda sendiri lalu pilih folder hasil ekstrak di Game > Folder game.', 'PS4 package': 'Paket PS4', 'The file cannot be read in this session: {}': 'Berkas tidak dapat dibaca di sesi ini: {}', 'The import stopped while {}:\n\n{}\n\nYour game folder, saves and settings were not changed. Details: {}': 'Impor berhenti saat {}:\n\n{}\n\nFolder game, simpanan, dan pengaturan tidak berubah. Detail: {}', 'This package cannot be imported:\n\n{}\n\nYour game folder, saves and settings were not changed.': 'Paket ini tidak dapat diimpor:\n\n{}\n\nFolder game, simpanan, dan pengaturan tidak berubah.', 'activating': 'mengaktifkan', 'base game': 'game dasar', 'checking free space': 'memeriksa ruang kosong', 'checking the game files': 'memeriksa berkas game', 'extracting': 'mengekstrak', 'preparing the executable': 'menyiapkan berkas eksekusi', 'reading the package': 'membaca paket', 'update': 'pembaruan'}
+EXTRA.setdefault('id', {}).update(_PKG_IMPORT_ID)

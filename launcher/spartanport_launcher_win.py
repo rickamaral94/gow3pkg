@@ -51,6 +51,7 @@ import build_flags  # noqa: E402  (scripts/)
 import graphics_options  # noqa: E402  (scripts/)
 import legacy  # noqa: E402  (scripts/)
 import nixport_host  # noqa: E402  (scripts/)
+import pkg_import  # noqa: E402  (scripts/)
 import save_backup  # noqa: E402  (scripts/)
 import save_import  # noqa: E402  (scripts/)
 import steam_shortcut  # noqa: E402  (scripts/)
@@ -1158,6 +1159,87 @@ def adopt_system_files(source, game):
     return copied
 
 
+# ---- PS4 package import (gow3pkg) -------------------------------------------------------------
+# The "Import PS4 PKG" button: scripts/pkg_import.py reads and installs the package into
+# <data>/games/<TITLE_ID>/<base|update>; these functions are what the button runs besides the
+# dialogs, so the tests run the same code.
+
+def readable_package(path):
+    """The path the host picker returned, as this session can open it, or None. The host may answer
+    /sdcard/... or /storage/emulated/0/...: either spelling of shared storage is tried."""
+    if not path:
+        return None
+    candidates = [path]
+    for a, b in (('/sdcard/', '/storage/emulated/0/'), ('/storage/emulated/0/', '/sdcard/')):
+        if path.startswith(a):
+            candidates.append(b + path[len(a):])
+    for candidate in candidates:
+        try:
+            with open(candidate, 'rb') as stream:
+                stream.read(4)
+            return candidate
+        except OSError:
+            continue
+    return None
+
+
+def persist_game_folders(kind, folder, config_file=None):
+    """Records an imported folder as the game folder (base) or the update folder (update):
+    settings.json (the launcher's Play) and spartanport.ini game_dir/update_dir (entry.sh's
+    "game" verb, the host's Play now). A base game of another title drops an update folder that
+    no longer matches it."""
+    target = Path(config_file or CONFIG_FILE)
+    settings = load_json(target, {})
+    if not isinstance(settings, dict):
+        settings = {}
+    values = {}
+    if kind == 'update':
+        settings['update_dir'] = values['update_dir'] = str(folder)
+    else:
+        settings['game_dir'] = values['game_dir'] = str(folder)
+        update = settings.get('update_dir') or ''
+        if update and game_sfo(update).get('TITLE_ID') != game_sfo(folder).get('TITLE_ID'):
+            settings['update_dir'] = values['update_dir'] = ''
+    atomic_write(target, json.dumps(settings, indent=2, ensure_ascii=False))
+    _values, lines = load_ini()
+    save_ini(values, lines)
+    return settings
+
+
+def verify_imported(folder, kind):
+    """The Play button's dump check for an imported folder (REQUIRED_GAME_FILES or, for an update,
+    REQUIRED_UPDATE_FILES)."""
+    return missing_game_files(folder, REQUIRED_GAME_FILES if kind == 'base' else REQUIRED_UPDATE_FILES)
+
+
+def installed_base(settings):
+    """The base game folder an update would go over: the current game folder when it has eboot.bin."""
+    folder = settings.get('game_dir') or ''
+    return folder if folder and (Path(folder) / 'eboot.bin').is_file() else None
+
+
+def import_game_package(path, settings, progress=None, cancel=None, config_file=None):
+    """Installs a PS4 package as the button does: pkg_import.install with the Play button's file
+    check, then records the folder (persist_game_folders). Returns install()'s result; raises
+    pkg_import.ImportFailed (or Cancelled) with nothing changed."""
+    return pkg_import.install(
+        path, DATA_DIR, base_dir=installed_base(settings), verify=verify_imported,
+        activate=lambda kind, folder: persist_game_folders(kind, folder, config_file),
+        progress=progress, cancel=cancel)
+
+
+def importing(app):
+    """Whether a package import runs in this launcher window (its cancel event is set aside)."""
+    return isinstance(getattr(app, 'importing', None), threading.Event)
+
+
+def human_size(size):
+    for unit in ('B', 'KB', 'MB', 'GB', 'TB'):
+        if size < 1024 or unit == 'TB':
+            return f'{size:.1f} {unit}' if unit != 'B' else f'{size} B'
+        size /= 1024
+
+
 DESKTOP_MARKER = 'X-SPARTAN-Integration=true'
 
 
@@ -2014,11 +2096,18 @@ class Launcher:
         bar.pack(fill='x', side='bottom')
         bar.pack_propagate(False)
         self.status = tk.Label(bar, text='', bg=BG, fg=MUTED, font=self.font(UI_FONT, 10), anchor='w', justify='left')
-        self.status.pack(side='left', padx=self.px(24))
         self.play_button = ttk.Button(bar, text=_('PLAY', 'ИГРАТЬ'), style='Play.TButton', command=self.play)
         self.play_button.pack(side='right', padx=(self.px(10), self.px(24)), pady=self.px(11))
         self.save_button = ttk.Button(bar, text=_('Save', 'Сохранить'), command=self.save, state='disabled')
         self.save_button.pack(side='right', pady=self.px(11))
+        # gow3pkg: the PS4 package import, on every page; its progress bar replaces it while it runs.
+        self.import_button = ttk.Button(bar, text=_('Import PS4 PKG…'), command=self.import_package)
+        self.import_button.pack(side='right', padx=self.px((0, 10)), pady=self.px(11))
+        self.import_progress = ttk.Progressbar(bar, orient='horizontal', length=self.px(220), mode='determinate',
+                                               maximum=1000, style='Horizontal.TProgressbar')
+        self.importing = getattr(self, 'importing', None)
+        # Packed after the buttons: a long status line is clipped instead of pushing them out.
+        self.status.pack(side='left', padx=self.px(24))
         self.content = tk.Frame(right, bg=PANEL)
         self.content.pack(fill='both', expand=True)
 
@@ -2353,6 +2442,12 @@ class Launcher:
                     _('Choose the saves folder', 'Выберите папку сохранений'),
                     _('Empty: {} (shader caches are kept there too).',
                       'Пусто: {} (там же кэш шейдеров).').format(os.environ.get('SPARTAN_USER_DIR') or DATA_DIR / 'user'), on_change=self.refresh_status)
+        # gow3pkg: a PS4 package instead of an extracted folder.
+        holder = self.ttk.Frame(f)
+        self.ttk.Button(holder, text=_('Import PS4 PKG…'), command=self.import_package).pack(side='left')
+        self.row(f, _('Import the game from a PS4 package'), holder,
+                 _("A .pkg of the game, or of its update once the game is installed. It is extracted into the "
+                   "port's own storage and becomes the game folder; saves and settings are kept."))
         # gport: the zip import (our addition): picks a save package and replaces the title's saves.
         self.build_save_import(f)
         self.section(f, _('Saves'))
@@ -2563,6 +2658,151 @@ class Launcher:
         if backup:
             message += '\n' + _('The previous saves are in the backup {}.').format(backup.name)
         self.messagebox.showinfo(APP_NAME, message)
+
+    # ---- PS4 package import (gow3pkg) -----------------------------------------------------------
+    def stage_label(self, stage):
+        return {'read': _('reading the package'), 'space': _('checking free space'), 'extract': _('extracting'),
+                'verify': _('checking the game files'), 'prepare': _('preparing the executable'),
+                'activate': _('activating'), 'done': _('activating')}.get(stage, stage)
+
+    def ask_package(self):
+        """The .pkg the player chose: the host's touch picker (shared storage, Downloads first) on
+        the device, the Tk dialog on the desktop."""
+        if build_flags.NIXPORT and nixport_host.available():
+            return nixport_host.pick_file(initial='/sdcard/Download', extensions=['pkg'])
+        chosen = self.filedialog.askopenfilename(
+            title=_('Choose the PS4 package'), initialdir=str(Path.home() / 'Downloads')
+            if (Path.home() / 'Downloads').is_dir() else str(Path.home()),
+            filetypes=[(_('PS4 package'), '*.pkg'), ('*', '*')])
+        return chosen or None
+
+    def refusal_text(self, code, info, reason):
+        """Why a package is not installed, for the player."""
+        if code == 'ps3':
+            return _('It is a PS3 package. SpartanPort runs the PS4 game (God of War III Remastered).')
+        if code == 'other-title':
+            return _('It is {} ({}), not a God of War III Remastered version this port runs.').format(
+                info.get('title') or '?', info.get('title_id') or '?')
+        if code == 'encrypted':
+            return _('Its contents are encrypted. The port reads only packages whose file system is not '
+                     'encrypted, and it ships no keys: extract the package with your own tools and choose '
+                     'the extracted folder in Game > Game folder.')
+        if code == 'dlc':
+            return _('It is additional content (DLC): only the game and its update are installed.')
+        if code == 'no-base':
+            return _('It is an update (version {}). Import the base game first, then this update.').format(
+                info.get('app_ver') or '?')
+        if code == 'base-mismatch':
+            return _('It is an update for {}, but the game folder holds {}.').format(
+                info.get('title_id') or '?', self.game_title_id() or '?')
+        if code == 'unreadable':
+            return _('The file cannot be read in this session: {}').format(reason)
+        return _('It is not a readable PS4 package: {}').format(reason)
+
+    def import_package(self):
+        """Import PS4 PKG: choose the file, show what it holds, install it in the background with
+        the progress in the bottom bar (PLAY becomes CANCEL), then make it the game folder."""
+        if self.importing:
+            return
+        if self.process:
+            self.messagebox.showwarning(APP_NAME, _('Close the game before importing a package.'))
+            return
+        picked = self.ask_package()
+        if not picked:
+            return
+        chosen = readable_package(picked)
+        if not chosen:
+            self.messagebox.showerror(APP_NAME, _('This package cannot be imported:\n\n{}\n\n'
+                                                  'Your game folder, saves and settings were not changed.').format(
+                self.refusal_text('unreadable', {}, picked)))
+            return
+        settings = dict(self.app, game_dir=self.var('game_dir', 'app').get())
+        try:
+            plan = pkg_import.plan(chosen, installed_base(settings))
+            info, accepted, code, reason = plan.info, plan.accepted, plan.code, plan.reason
+        except pkg_import.ImportFailed as error:
+            info, accepted, code, reason = {}, False, error.code, str(error)
+        if not accepted:
+            pkg_import.Log(DATA_DIR)(f'refused {chosen}: {code}: {reason}')
+            self.messagebox.showerror(APP_NAME, _('This package cannot be imported:\n\n{}\n\n'
+                                                  'Your game folder, saves and settings were not changed.').format(
+                self.refusal_text(code, info, reason)))
+            return
+        kind = _('update') if plan.kind == 'update' else _('base game')
+        if not self.messagebox.askyesno(APP_NAME, _('Import this package?\n\n{} ({})\nType: {}\nVersion: {}\n'
+                                                    'Size: {}\nDestination: {}').format(
+                info.get('title') or '?', info.get('title_id'), kind, info.get('app_ver') or '?',
+                human_size(info.get('total_bytes', 0)), pkg_import.games_dir(DATA_DIR) / info['title_id'] / plan.kind)):
+            return
+        self.start_import(chosen, settings)
+
+    def start_import(self, chosen, settings):
+        cancel = threading.Event()
+        self.importing = cancel
+        self.import_button.pack_forget()
+        self.import_progress.configure(value=0)
+        self.import_progress.pack(side='right', padx=self.px((0, 10)), pady=self.px(11))
+        self.play_button.configure(text=_('CANCEL'), state='normal', command=self.cancel_import)
+        self.status.configure(text=_('Importing: {} {}%').format(self.stage_label('read'), 0), fg=TEXT)
+        shown = [0.0]
+
+        def progress(stage, done, total, _detail):
+            now = time.monotonic()
+            if stage == 'extract' and done < total and now - shown[0] < 0.25:
+                return
+            shown[0] = now
+            value = done * 1000 // max(total, 1) if stage == 'extract' else (1000 if stage in ('done', 'activate') else None)
+
+            def show():
+                if value is not None:
+                    self.import_progress.configure(value=value)
+                percent = (value or 0) // 10 if stage == 'extract' else (100 if value == 1000 else 0)
+                text = _('Importing: {} {}%').format(self.stage_label(stage), percent)
+                if stage == 'extract':
+                    text += f'  ({human_size(done)} / {human_size(total)})'
+                self.status.configure(text=text, fg=TEXT)
+            self.ui_calls.put(show)
+
+        def work():
+            result = error = None
+            try:
+                result = import_game_package(chosen, settings, progress, cancel)
+            except pkg_import.ImportFailed as failure:
+                error = failure
+            except Exception as failure:  # noqa: BLE001 (shown to the player, the import is undone)
+                error = pkg_import.ImportFailed('extract', 'internal', repr(failure))
+            self.ui_calls.put(lambda: self.import_finished(result, error))
+        threading.Thread(target=work, daemon=True).start()
+
+    def cancel_import(self):
+        if self.importing:
+            self.importing.set()
+            self.play_button.configure(state='disabled')
+
+    def import_finished(self, result, error):
+        self.importing = None
+        self.import_progress.pack_forget()
+        self.import_button.pack(side='right', padx=self.px((0, 10)), pady=self.px(11))
+        self.play_button.configure(text=_('PLAY', 'ИГРАТЬ'), command=self.play)
+        if error is None:
+            key = 'update_dir' if result['kind'] == 'update' else 'game_dir'
+            self.var(key, 'app').set(result['path'])
+            if result['kind'] == 'base':
+                self.var('update_dir', 'app').set(load_json(CONFIG_FILE, {}).get('update_dir', ''))
+            self.collect()
+            self.game_changed()
+            self.show('home')
+            self.messagebox.showinfo(APP_NAME, _('Imported {} {} ({}) into\n{}\n\nPress PLAY to start the game.').format(
+                result.get('title') or result['title_id'], result.get('app_ver', ''),
+                _('update') if result['kind'] == 'update' else _('base game'), result['path']))
+            return
+        self.refresh_status()
+        if isinstance(error, pkg_import.Cancelled):
+            self.messagebox.showinfo(APP_NAME, _('Import cancelled. Your game folder, saves and settings were not changed.'))
+            return
+        self.messagebox.showerror(APP_NAME, _('The import stopped while {}:\n\n{}\n\nYour game folder, saves and '
+                                              'settings were not changed. Details: {}').format(
+            self.stage_label(error.stage), str(error), pkg_import.Log(DATA_DIR).path))
 
     def build_save_backups(self, f):
         """run.py backs the saves up before every start; one of them can be restored here."""
@@ -3135,7 +3375,7 @@ class Launcher:
         self.refresh_status()
 
     def refresh_status(self):
-        if getattr(self, 'copying_system_files', False):
+        if getattr(self, 'copying_system_files', False) or importing(self):
             return
         info = game_info(self.meta_dir())
         if not self.process:
@@ -3592,7 +3832,7 @@ class Launcher:
         threading.Thread(target=work, daemon=True).start()
 
     def play(self):
-        if self.process or getattr(self, 'copying_system_files', False):
+        if self.process or getattr(self, 'copying_system_files', False) or importing(self):
             return
         if not self.collect():
             return
