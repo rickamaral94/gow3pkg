@@ -263,13 +263,20 @@ for field in arch program assets; do
     python3 -c "import json,sys;sys.exit(0 if '$field' not in json.load(open('$out/pkg/port.json')) else 1)" \
         || die "port.json must not declare $field"
 done
-for f in "$appdir/entry.sh" "$appdir/AppRun" "$appdir/.DirIcon" "$appdir/bin/spartanport-probe" "$appdir/bin/gpu/libgportgpu.so" "$appdir/bin/gpu/libgportcpu.so" "$appdir/run.py"; do
+for f in "$appdir/entry.sh" "$appdir/AppRun" "$appdir/.DirIcon" "$appdir/bin/spartanport-probe" "$appdir/bin/gpu/libgportgpu.so" "$appdir/bin/gpu/libgportcpu.so" "$appdir/run.py" \
+         "$appdir/scripts/ps4_pkg.py" "$appdir/scripts/pkg_import.py" "$appdir/scripts/nixport_host.py"; do
     [[ -e $f ]] || die "package incomplete: $f"
 done
+# gow3pkg: the PS4 package reader runs on the rootfs's Python with the standard library only;
+# import it from the program tree alone (-I: no user site, no current folder) to prove nothing
+# outside the package is needed.
+python3 -I -c "import sys; sys.path[:0] = ['$appdir/scripts']; import ps4_pkg, pkg_import, prepare, link_libc, link_modules, game_update" \
+    || die "PS4 package reader does not import from the program tree"
 while IFS= read -r -d '' shf; do
     head -n1 "$shf" | grep -q '/system/bin/sh' && die "host shebang found: $shf"
 done < <(find "$appdir" -name '*.sh' -print0)
-for bad in libvulkan_freedreno freedreno_icd liblsfg VkLayer_LS eboot.bin eboot.elf boot.bin; do
+# gow3pkg: no game package, system file or license/key file either.
+for bad in libvulkan_freedreno freedreno_icd liblsfg VkLayer_LS eboot.bin eboot.elf boot.bin .pkg param.sfo .rif rif.bin; do
     if find "$appdir" -name "*$bad*" | grep -q .; then die "forbidden file in package: $bad"; fi
 done
 
@@ -295,7 +302,14 @@ fi
 # 宿主仓（nixport）里的 AppImage 组包脚本：默认找同级目录 ../fexdroid，CI 里用
 # SPARTAN_HOST_TOOLS 指到别处（runner 上同级目录可能在工作区之外）。
 fexdroid_tools=${SPARTAN_HOST_TOOLS:-$root/../fexdroid}
-[[ -n $fexdroid_tools && -x $fexdroid_tools/scripts/build-port-appimage.sh ]] || die "fexdroid/scripts/build-port-appimage.sh not found (../fexdroid)"
+# gow3pkg: the host repository no longer publishes its packer ⇒ fall back to the in-tree one
+# (packaging/arm-linux/build-port-appimage.sh: same contract, official type2 runtime).
+if [[ ! -x $fexdroid_tools/scripts/build-port-appimage.sh ]]; then
+    echo "    host packer not found in $fexdroid_tools: using packaging/arm-linux/build-port-appimage.sh"
+    fexdroid_tools=$root/packaging/arm-linux/fallback-host
+    mkdir -p "$fexdroid_tools/scripts"
+    ln -sf "$root/packaging/arm-linux/build-port-appimage.sh" "$fexdroid_tools/scripts/build-port-appimage.sh"
+fi
 shim=$out/.readelf-shim; mkdir -p "$shim"
 readelf_src=$(command -v readelf || { for c in "$(brew --prefix llvm 2>/dev/null)/bin/llvm-readelf"; do [[ -x $c ]] && echo "$c" && break; done; })
 [[ -n $readelf_src ]] || die "readelf not found (brew install llvm or binutils)"

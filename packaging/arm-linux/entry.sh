@@ -109,6 +109,12 @@ game|game-direct|run)
     exec >> "$DATA/logs/launch.log" 2>&1
     echo "=== launch $(date) uid=$(id -u) ==="
     [ -n "$GAME_DIR" ] || { echo "Runtime: SPARTAN_GAME_DIR is not set" >&2; exit 2; }
+    # gow3pkg: an update imported from a PS4 package (launcher: Import PS4 PKG) is laid over the
+    # game by run.py (scripts/game_update.py), as the launcher's Play does with update_dir.
+    _upd=""; [ -f "$CONFIG" ] && { _upd=$(sed -n 's/^update_dir=//p' "$CONFIG" | tail -1) || true; } || true
+    if [ -z "${SPARTAN_PATCH_DIR:-}" ] && [ -n "$_upd" ] && [ -f "$_upd/eboot.bin" ]; then
+        export SPARTAN_PATCH_DIR="$_upd"
+    fi
     export SPARTAN_PROBE="$PROBE"
     cd "$TREE"
     py_exec run.py "$@"

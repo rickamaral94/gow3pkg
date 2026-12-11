@@ -54,3 +54,5 @@ launcher-rust/target/
 launcher-rust/.cargo/config.toml
 # gport: 交叉编译配置含本机绝对路径，各机器自己生成，不入库
 launcher-rust/.cargo/
+.local-deps/
+packaging/arm-linux/fallback-host/
